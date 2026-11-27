@@ -250,9 +250,16 @@ export function createElectronBridge(api: InscrivaElectronApi): InscrivaBridge {
             wake();
           });
 
-          try {
-            await llmApi.startStream(request, requestId);
+          const started = llmApi
+            .startStream(request, requestId)
+            .catch((err: unknown) => {
+              streamError =
+                err instanceof Error ? err.message : "LLM stream failed to start";
+              done = true;
+              wake();
+            });
 
+          try {
             while (!done || queue.length > 0) {
               if (streamError) throw new Error(streamError);
               while (queue.length > 0) {
@@ -264,10 +271,15 @@ export function createElectronBridge(api: InscrivaElectronApi): InscrivaBridge {
               });
             }
             if (streamError) throw new Error(streamError);
+            await started;
+            if (streamError) throw new Error(streamError);
           } finally {
             unlistenChunk();
             unlistenError();
             unlistenDone();
+            if (!done) {
+              void llmApi.cancelStream(requestId);
+            }
           }
         },
       };
