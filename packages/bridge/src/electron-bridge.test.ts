@@ -118,4 +118,190 @@ describe("createElectronBridge", () => {
     const iter = stream[Symbol.asyncIterator]();
     await expect(iter.next()).rejects.toThrow(/Electron shell yet/);
   });
+
+  it("streams LLM chunks via the preload llm API", async () => {
+    const handlers: {
+      chunk?: (p: { requestId: string; text: string }) => void;
+      error?: (p: { requestId: string; error: string }) => void;
+      done?: (p: { requestId: string }) => void;
+    } = {};
+
+    let capturedRequestId = "";
+    const llm = {
+      startStream: vi.fn(async (_request: unknown, requestId: string) => {
+        capturedRequestId = requestId;
+        handlers.chunk?.({ requestId, text: "part-a" });
+        handlers.chunk?.({ requestId, text: "part-b" });
+        handlers.done?.({ requestId });
+      }),
+      cancelStream: vi.fn(async () => {}),
+      onChunk: vi.fn((handler) => {
+        handlers.chunk = handler;
+        return () => {};
+      }),
+      onError: vi.fn((handler) => {
+        handlers.error = handler;
+        return () => {};
+      }),
+      onDone: vi.fn((handler) => {
+        handlers.done = handler;
+        return () => {};
+      }),
+    };
+
+    const bridge = createElectronBridge({ ...mockApi(), llm });
+    const chunks: string[] = [];
+    for await (const part of bridge.llmStream({
+      taskId: "brainstorm",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      bookId: "/books/x",
+      userInitiated: true,
+    })) {
+      chunks.push(part);
+    }
+
+    expect(chunks).toEqual(["part-a", "part-b"]);
+    expect(llm.startStream).toHaveBeenCalledTimes(1);
+    expect(capturedRequestId).toBeTruthy();
+  });
+
+  it("yields chunks before startStream resolves", async () => {
+    let resolveStart!: () => void;
+    let capturedRequestId = "";
+    const handlers: {
+      chunk?: (p: { requestId: string; text: string }) => void;
+      done?: (p: { requestId: string }) => void;
+    } = {};
+
+    const llm = {
+      startStream: vi.fn((_request: unknown, requestId: string) => {
+        capturedRequestId = requestId;
+        return new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        });
+      }),
+      cancelStream: vi.fn(async () => {}),
+      onChunk: vi.fn((handler) => {
+        handlers.chunk = handler;
+        return () => {};
+      }),
+      onError: vi.fn(() => () => {}),
+      onDone: vi.fn((handler) => {
+        handlers.done = handler;
+        return () => {};
+      }),
+    };
+
+    const bridge = createElectronBridge({ ...mockApi(), llm });
+    const iter = bridge.llmStream({
+      taskId: "brainstorm",
+      provider: "openai",
+      model: "gpt",
+      bookId: "b",
+      userInitiated: true,
+    })[Symbol.asyncIterator]();
+
+    let startResolved = false;
+    const startSettled = llm.startStream.mock.results[0]?.value as Promise<void>;
+    void startSettled?.then(() => {
+      startResolved = true;
+    });
+
+    const nextPromise = iter.next();
+    await vi.waitFor(() => {
+      expect(capturedRequestId).toBeTruthy();
+    });
+    handlers.chunk?.({ requestId: capturedRequestId, text: "early" });
+
+    const first = await nextPromise;
+    expect(first.value).toBe("early");
+    expect(first.done).toBe(false);
+    expect(startResolved).toBe(false);
+
+    resolveStart();
+    await startSettled;
+    handlers.done?.({ requestId: capturedRequestId });
+    await expect(iter.next()).resolves.toEqual({ value: undefined, done: true });
+    expect(llm.cancelStream).not.toHaveBeenCalled();
+  });
+
+  it("calls cancelStream when the consumer stops early", async () => {
+    let capturedRequestId = "";
+    const handlers: {
+      chunk?: (p: { requestId: string; text: string }) => void;
+    } = {};
+
+    const llm = {
+      startStream: vi.fn(async (_request: unknown, requestId: string) => {
+        capturedRequestId = requestId;
+        await new Promise<void>(() => {});
+      }),
+      cancelStream: vi.fn(async () => {}),
+      onChunk: vi.fn((handler) => {
+        handlers.chunk = handler;
+        return () => {};
+      }),
+      onError: vi.fn(() => () => {}),
+      onDone: vi.fn(() => () => {}),
+    };
+
+    const bridge = createElectronBridge({ ...mockApi(), llm });
+    const iter = bridge.llmStream({
+      taskId: "brainstorm",
+      provider: "openai",
+      model: "gpt",
+      bookId: "b",
+      userInitiated: true,
+    })[Symbol.asyncIterator]();
+
+    const nextPromise = iter.next();
+    await vi.waitFor(() => {
+      expect(capturedRequestId).toBeTruthy();
+    });
+    handlers.chunk?.({ requestId: capturedRequestId, text: "one" });
+
+    const first = await nextPromise;
+    expect(first.value).toBe("one");
+
+    await iter.return?.();
+
+    expect(llm.cancelStream).toHaveBeenCalledTimes(1);
+    expect(llm.cancelStream).toHaveBeenCalledWith(capturedRequestId);
+  });
+
+  it("surfaces preload llm stream errors", async () => {
+    const handlers: {
+      error?: (p: { requestId: string; error: string }) => void;
+      done?: (p: { requestId: string }) => void;
+    } = {};
+
+    const llm = {
+      startStream: vi.fn(async (_request: unknown, requestId: string) => {
+        handlers.error?.({ requestId, error: "No API key configured for openai" });
+        handlers.done?.({ requestId });
+      }),
+      cancelStream: vi.fn(async () => {}),
+      onChunk: vi.fn(() => () => {}),
+      onError: vi.fn((handler) => {
+        handlers.error = handler;
+        return () => {};
+      }),
+      onDone: vi.fn((handler) => {
+        handlers.done = handler;
+        return () => {};
+      }),
+    };
+
+    const bridge = createElectronBridge({ ...mockApi(), llm });
+    const iter = bridge.llmStream({
+      taskId: "brainstorm",
+      provider: "openai",
+      model: "gpt",
+      bookId: "b",
+      userInitiated: true,
+    })[Symbol.asyncIterator]();
+
+    await expect(iter.next()).rejects.toThrow(/No API key configured/);
+  });
 });
