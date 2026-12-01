@@ -70,6 +70,25 @@ describe("bridge-client", () => {
     expect(host).toBe("browser");
   });
 
+  it("uses the dev HTTP bridge when health checks pass", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo) => {
+        const path = String(input).replace("http://127.0.0.1:3847", "");
+        if (path === "/health") {
+          return new Response("ok");
+        }
+        if (path === "/book/files") {
+          return new Response(JSON.stringify({ files: ["dev.md"] }));
+        }
+        return new Response("not found", { status: 404 });
+      }),
+    );
+    const { bridge, host } = await resolveBridge();
+    expect(host).toBe("bridge");
+    expect(await bridge.listFiles()).toEqual(["dev.md"]);
+  });
+
   it("loads capabilities from bridge or infers them", async () => {
     const mock = createMockBridge(createMockBook());
     const caps = await loadCapabilities(mock);
