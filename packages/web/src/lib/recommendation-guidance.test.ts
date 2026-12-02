@@ -28,4 +28,48 @@ describe("resolveRecommendationAction", () => {
       expect(action.steps).toMatch(/deterministic/i);
     }
   });
+
+  it("maps continuity and structure review tasks to Assist actions", () => {
+    const continuity = resolveRecommendationAction({
+      id: "unlinked-plants",
+      message: "m",
+      suggestedTask: "review-continuity",
+    });
+    expect(continuity?.kind).toBe("assist");
+    if (continuity?.kind === "assist") {
+      expect(continuity.taskId).toBe("review-continuity");
+    }
+
+    const structure = resolveRecommendationAction({
+      id: "alignment-warnings",
+      message: "m",
+      suggestedTask: "review-structure",
+    });
+    expect(structure?.kind).toBe("assist");
+    if (structure?.kind === "assist") {
+      expect(structure.taskId).toBe("review-structure");
+    }
+  });
+
+  it("maps refresh-outline-from-draft to Assist", () => {
+    const action = resolveRecommendationAction({
+      id: "word-target-near",
+      message: "m",
+      suggestedTask: "refresh-outline-from-draft",
+    });
+    expect(action?.kind).toBe("assist");
+    if (action?.kind === "assist") {
+      expect(action.taskId).toBe("refresh-outline-from-draft");
+    }
+  });
+
+  it("returns null for unknown suggested tasks", () => {
+    expect(
+      resolveRecommendationAction({
+        id: "alignment-stale",
+        message: "m",
+        suggestedTask: "not-a-task" as "review-chapter-goals",
+      }),
+    ).toBeNull();
+  });
 });
