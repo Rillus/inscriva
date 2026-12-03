@@ -8,6 +8,15 @@ import {
 import type { WritingMode } from "./writing-mode.js";
 
 describe("download-links", () => {
+  it("exposes default GitHub URLs when env vars are unset", () => {
+    const links = downloadLinks();
+    expect(links.repositoryUrl).toBe("https://github.com/Rillus/inscriva");
+    expect(links.githubReleasesUrl).toBe(
+      "https://github.com/Rillus/inscriva/releases/latest",
+    );
+    expect(links.localSetupUrl).toContain("#quick-start-browser--dev-bridge");
+  });
+
   it("falls back to GitHub releases when macOS URL is unset", () => {
     expect(macosDownloadHref()).toContain("github.com");
     expect(macosDownloadHref()).toContain("releases");
