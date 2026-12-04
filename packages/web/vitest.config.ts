@@ -16,10 +16,10 @@ export default defineConfig({
       ],
       reporter: ["text", "text-summary"],
       thresholds: {
-        lines: 60,
+        lines: 61,
         branches: 53,
-        functions: 67,
-        statements: 58,
+        functions: 68,
+        statements: 59,
       },
     },
   },
