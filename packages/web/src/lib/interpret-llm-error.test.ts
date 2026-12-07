@@ -72,12 +72,11 @@ describe("interpretLlmError", () => {
     expect(err.summary).toBe("Model not found");
   });
 
-  it("treats shared JSON error envelopes with quota wording as Gemini quota", () => {
+  it("treats Google error envelopes with quota wording as Gemini quota", () => {
     const err = interpretLlmError(
       JSON.stringify({
         error: {
-          type: "insufficient_quota",
-          message: "You exceeded your current quota.",
+          message: "Your Google Gemini API quota is exhausted.",
         },
       }),
     );
@@ -87,11 +86,15 @@ describe("interpretLlmError", () => {
   it("maps unknown Google error codes to a generic Gemini title", () => {
     const err = interpretLlmError(
       JSON.stringify({
-        error: { message: "Rate limit exceeded for claude" },
+        error: {
+          code: 500,
+          message: "Internal error",
+          status: "INTERNAL",
+        },
       }),
     );
     expect(err.title).toBe("Google Gemini error");
-    expect(err.summary).toContain("Rate limit");
+    expect(err.summary).toBe("Internal error");
   });
 
   it("parses RESOURCE_EXHAUSTED mentioned outside JSON", () => {
