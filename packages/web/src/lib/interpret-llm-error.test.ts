@@ -33,4 +33,90 @@ describe("interpretLlmError", () => {
   it("returns null for normal prose", () => {
     expect(tryInterpretStreamedLlmError("She walked home.")).toBeNull();
   });
+
+  it("handles an empty provider payload", () => {
+    const err = interpretLlmError("   ");
+    expect(err.title).toBe("AI request failed");
+    expect(err.summary).toBe("Something went wrong. Try again.");
+  });
+
+  it("explains when no LLM provider is configured", () => {
+    const err = interpretLlmError("No LLM API key configured for this workspace.");
+    expect(err.title).toBe("No provider configured");
+    expect(err.hint).toMatch(/Add an API key/);
+  });
+
+  it("explains rejected Google API keys", () => {
+    const raw = JSON.stringify({
+      error: {
+        code: 403,
+        message: "API key not valid. Please pass a valid API key.",
+        status: "PERMISSION_DENIED",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Google API key rejected");
+    expect(err.hint).toMatch(/Google AI Studio/);
+  });
+
+  it("summarises other Google errors", () => {
+    const raw = JSON.stringify({
+      error: {
+        code: 400,
+        message: "Model not found",
+        status: "INVALID_ARGUMENT",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Google Gemini error");
+    expect(err.summary).toBe("Model not found");
+  });
+
+  it("treats Google error envelopes with quota wording as Gemini quota", () => {
+    const err = interpretLlmError(
+      JSON.stringify({
+        error: {
+          message: "Your Google Gemini API quota is exhausted.",
+        },
+      }),
+    );
+    expect(err.title).toBe("Google Gemini quota exceeded");
+  });
+
+  it("maps unknown Google error codes to a generic Gemini title", () => {
+    const err = interpretLlmError(
+      JSON.stringify({
+        error: {
+          code: 500,
+          message: "Internal error",
+          status: "INTERNAL",
+        },
+      }),
+    );
+    expect(err.title).toBe("Google Gemini error");
+    expect(err.summary).toBe("Internal error");
+  });
+
+  it("parses RESOURCE_EXHAUSTED mentioned outside JSON", () => {
+    const err = interpretLlmError(
+      "RESOURCE_EXHAUSTED: quota exceeded for generativelanguage.googleapis.com",
+    );
+    expect(err.title).toBe("Google Gemini quota exceeded");
+  });
+
+  it("truncates long unrecognised messages", () => {
+    const long = "x".repeat(300);
+    const err = interpretLlmError(long);
+    expect(err.summary).toHaveLength(281);
+    expect(err.summary.endsWith("…")).toBe(true);
+    expect(err.detail).toBe(long);
+  });
+
+  it("returns null for streamed JSON without an error object", () => {
+    expect(tryInterpretStreamedLlmError('{"data":"ok"}')).toBeNull();
+  });
+
+  it("returns null for whitespace-only streamed payloads", () => {
+    expect(tryInterpretStreamedLlmError("   ")).toBeNull();
+  });
 });
