@@ -29,7 +29,7 @@ export function setMarkdownTableSource(view: EditorView, from: number, to: numbe
     effects: rawMarkdownTableEffect.of({ from, to }),
     selection: { anchor: from, head: from },
   });
-  view.focus();
+  requestAnimationFrame(() => view.focus());
 }
 
 export function clearMarkdownTableSource(view: EditorView): void {
@@ -271,31 +271,37 @@ class RawTableFloatPlugin {
       this.dom.hidden = true;
       return;
     }
-    const c = u.view.coordsAtPos(raw.from);
-    if (!c) {
-      this.dom.hidden = true;
-      return;
-    }
-    const scroller = u.view.scrollDOM;
-    const sr = scroller.getBoundingClientRect();
-    this.dom.hidden = false;
-    this.dom.style.top = `${c.top - sr.top + scroller.scrollTop}px`;
-    this.dom.style.right = "10px";
 
-    if (this.dom.childElementCount === 0) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "cm-md-table-visual-btn";
-      b.textContent = "Visual table";
-      b.setAttribute("aria-label", "Show this table as an HTML grid");
-      b.onclick = (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        clearMarkdownTableSource(u.view);
-        u.view.focus();
-      };
-      this.dom.appendChild(b);
-    }
+    const { from } = raw;
+    u.view.requestMeasure({
+      read: () => u.view.coordsAtPos(from),
+      write: (c) => {
+        if (!c) {
+          this.dom.hidden = true;
+          return;
+        }
+        const scroller = u.view.scrollDOM;
+        const sr = scroller.getBoundingClientRect();
+        this.dom.hidden = false;
+        this.dom.style.top = `${c.top - sr.top + scroller.scrollTop}px`;
+        this.dom.style.right = "10px";
+
+        if (this.dom.childElementCount === 0) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "cm-md-table-visual-btn";
+          b.textContent = "Visual table";
+          b.setAttribute("aria-label", "Show this table as an HTML grid");
+          b.onclick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            clearMarkdownTableSource(u.view);
+            u.view.focus();
+          };
+          this.dom.appendChild(b);
+        }
+      },
+    });
   }
 
   destroy(): void {
