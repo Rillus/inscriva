@@ -41,7 +41,7 @@ const WRITING_LOG_HEADER = `# Writing log
 export function parseChapterMap(raw: string): ChapterMapOverrides {
   try {
     const data = JSON.parse(raw) as ChapterMapOverrides;
-    return data && typeof data === "object" ? data : {};
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
   } catch {
     return {};
   }
