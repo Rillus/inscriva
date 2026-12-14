@@ -230,4 +230,35 @@ describe("appendClosedWritingSession", () => {
     expect(log).toContain("Ch01");
     expect(log).toContain("180");
   });
+
+  it("replaces a corrupted writing log with the standard header", async () => {
+    const files = new Map<string, string>([
+      [WRITING_LOG_PATH, "Old log without table header\n"],
+    ]);
+    const bridge = {
+      readFile: vi.fn(async (path: string) => {
+        const value = files.get(path);
+        if (value === undefined) throw new Error("missing");
+        return value;
+      }),
+      writeFile: vi.fn(async (path: string, content: string) => {
+        files.set(path, content);
+      }),
+    };
+
+    await appendClosedWritingSession(
+      bridge as never,
+      {
+        chapterKey: "Ch02",
+        draftPath: "02 Drafts/Chapters/Ch02.md",
+        wordsAtStart: 0,
+        startedAt: "2026-05-22T12:00:00.000Z",
+      },
+      { wordsAtEnd: 50, activeSeconds: 120 },
+    );
+
+    const log = files.get(WRITING_LOG_PATH) ?? "";
+    expect(log).toContain("| Date | Chapter | Words added | Target | Active time |");
+    expect(log).toContain("Ch02");
+  });
 });
