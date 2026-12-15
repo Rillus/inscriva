@@ -33,4 +33,16 @@ describe("castIndexFromBookIndex", () => {
     expect(castIndex?.lookup("Mara Voss")?.name).toBe("Mara");
     expect(castIndex?.charactersInChapter("Ch01")).toHaveLength(1);
   });
+
+  it("returns null when the book index is missing or has no characters", () => {
+    expect(castIndexFromBookIndex(null)).toBeNull();
+    expect(
+      castIndexFromBookIndex({
+        version: 1,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        chapters: [],
+        characters: [],
+      }),
+    ).toBeNull();
+  });
 });
