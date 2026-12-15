@@ -32,6 +32,8 @@ describe("castIndexFromBookIndex", () => {
     const castIndex = castIndexFromBookIndex(bookIndex);
     expect(castIndex?.lookup("Mara Voss")?.name).toBe("Mara");
     expect(castIndex?.charactersInChapter("Ch01")).toHaveLength(1);
+    expect(castIndex?.lookup("  mara  ")?.id).toBe("mara");
+    expect(castIndex?.charactersInChapter("Ch99")).toEqual([]);
   });
 
   it("returns null when the book index is missing or has no characters", () => {

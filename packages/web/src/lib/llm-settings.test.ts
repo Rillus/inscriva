@@ -3,7 +3,9 @@ import type { ProviderStatus } from "@inscriva/bridge";
 import {
   loadModelOverrides,
   loadPreferredProvider,
+  missingLlmProviderMessage,
   modelForProvider,
+  noApiKeyForProviderMessage,
   pickLlmProvider,
   saveModelOverride,
   savePreferredProvider,
@@ -46,5 +48,32 @@ describe("llm-settings", () => {
     ];
     expect(pickLlmProvider(statuses)).toBe("google");
     expect(loadPreferredProvider()).toBeNull();
+  });
+
+  it("returns null when no provider is configured", () => {
+    const statuses: ProviderStatus[] = [
+      { provider: "openai", configured: false },
+      { provider: "google", configured: false },
+    ];
+    expect(pickLlmProvider(statuses)).toBeNull();
+  });
+
+  it("ignores a saved preference that is not configured", () => {
+    savePreferredProvider("anthropic");
+    const statuses: ProviderStatus[] = [{ provider: "openai", configured: true }];
+    expect(pickLlmProvider(statuses)).toBe("openai");
+  });
+
+  it("ignores an unknown value in provider storage", () => {
+    localStorage.setItem("inscriva.llm.provider", "not-a-provider");
+    expect(loadPreferredProvider()).toBeNull();
+  });
+
+  it("surfaces author-facing messages for missing keys", () => {
+    expect(missingLlmProviderMessage()).toMatch(/Settings/);
+    expect(noApiKeyForProviderMessage("openai")).toMatch(/OPENAI_API_KEY/);
+    expect(noApiKeyForProviderMessage("anthropic")).toMatch(/ANTHROPIC_API_KEY/);
+    expect(noApiKeyForProviderMessage("google")).toMatch(/GOOGLE_API_KEY/);
+    expect(noApiKeyForProviderMessage("custom")).toMatch(/Ollama/);
   });
 });
