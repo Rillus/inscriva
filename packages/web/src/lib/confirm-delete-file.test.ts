@@ -11,6 +11,11 @@ describe("confirmDeleteFileMessage", () => {
     expect(msg).toMatch(/Delete/i);
     expect(msg).toMatch(/Git/i);
   });
+
+  it("uses the path when there is no folder segment", () => {
+    const msg = confirmDeleteFileMessage("scratch.md");
+    expect(msg).toContain("scratch.md");
+  });
 });
 
 describe("confirmDeleteFile", () => {
