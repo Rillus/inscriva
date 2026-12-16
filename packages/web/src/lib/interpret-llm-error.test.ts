@@ -119,4 +119,16 @@ describe("interpretLlmError", () => {
   it("returns null for whitespace-only streamed payloads", () => {
     expect(tryInterpretStreamedLlmError("   ")).toBeNull();
   });
+
+  it("maps OpenAI-style error envelopes through the Google interpreter today", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Rate limit reached. Please retry in 12.5s.",
+        code: "rate_limit_exceeded",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Google Gemini error");
+    expect(err.summary).toContain("Rate limit");
+  });
 });

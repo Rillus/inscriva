@@ -33,4 +33,37 @@ describe("persistAiChapterReview", () => {
     });
     expect(writes["02 Outline/Ch01.md"]).toContain("## Status\nApproved");
   });
+
+  it("does not touch the outline when status is not parsed or update is disabled", async () => {
+    const writes: Record<string, string> = {};
+    const bridge = {
+      readFile: vi.fn(async (path: string) => {
+        if (path === "02 Outline/Ch01.md") {
+          return "# Ch01\n\n## Status\nDrafting\n";
+        }
+        throw new Error("missing");
+      }),
+      writeFile: vi.fn(async (path: string, content: string) => {
+        writes[path] = content;
+      }),
+    };
+
+    const ambiguous = "Looks good overall; keep revising.";
+    const withoutUpdate = await persistAiChapterReview(bridge as never, {
+      chapterKey: "Ch01",
+      output: ambiguous,
+      outlinePath: "02 Outline/Ch01.md",
+      updateOutlineStatus: false,
+    });
+    expect(withoutUpdate.parsedStatus).toBeNull();
+    expect(writes["02 Outline/Ch01.md"]).toBeUndefined();
+
+    await persistAiChapterReview(bridge as never, {
+      chapterKey: "Ch01",
+      output: ambiguous,
+      outlinePath: "02 Outline/Ch01.md",
+      updateOutlineStatus: true,
+    });
+    expect(writes["02 Outline/Ch01.md"]).toBeUndefined();
+  });
 });

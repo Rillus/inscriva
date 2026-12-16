@@ -40,6 +40,34 @@ describe("bindSyncOnResume", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores pageshow when the page was not restored from bfcache", () => {
+    const handler = vi.fn();
+    const unbind = bindSyncOnResume(handler, {
+      getVisibility: () => "visible",
+      now: () => 0,
+      cooldownMs: 0,
+    });
+
+    const event = new Event("pageshow") as PageTransitionEvent;
+    Object.defineProperty(event, "persisted", { value: false });
+    window.dispatchEvent(event);
+    expect(handler).not.toHaveBeenCalled();
+    unbind();
+  });
+
+  it("does not sync while the document stays hidden", () => {
+    const handler = vi.fn();
+    const unbind = bindSyncOnResume(handler, {
+      getVisibility: () => "hidden",
+      now: () => 0,
+      cooldownMs: 0,
+    });
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(handler).not.toHaveBeenCalled();
+    unbind();
+  });
+
   it("calls handler on persisted pageshow", () => {
     const handler = vi.fn();
     const unbind = bindSyncOnResume(handler, {
