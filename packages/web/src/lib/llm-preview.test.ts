@@ -37,4 +37,21 @@ describe("fetchLlmPreview", () => {
     });
     expect(ctx).toBeNull();
   });
+
+  it("returns null when the preview request throws", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network down");
+      }),
+    );
+    const ctx = await fetchLlmPreview({
+      taskId: "brainstorm",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      bookId: "b",
+      userInitiated: true,
+    });
+    expect(ctx).toBeNull();
+  });
 });
