@@ -37,6 +37,24 @@ describe("noteTargetFromAnchor", () => {
       excerpt: "The rain stopped.",
     });
   });
+
+  it("falls back to the anchor when sentence bounds are unavailable", () => {
+    const doc = "Work in progress without a full stop yet";
+    const pos = 10;
+    expect(
+      noteTargetFromAnchor(doc, "Ch01.md", {
+        from: pos,
+        to: pos,
+        kind: "continue",
+        text: "partial",
+      }),
+    ).toEqual({
+      file: "Ch01.md",
+      from: pos,
+      to: pos,
+      excerpt: "partial",
+    });
+  });
 });
 
 describe("paragraphAnchorIdForOffset", () => {

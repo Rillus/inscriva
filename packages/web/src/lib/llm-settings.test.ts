@@ -1,12 +1,16 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderStatus } from "@inscriva/bridge";
 import {
+  DEFAULT_CUSTOM_BASE_URL,
+  loadCustomBaseUrl,
   loadModelOverrides,
   loadPreferredProvider,
   missingLlmProviderMessage,
   modelForProvider,
   noApiKeyForProviderMessage,
   pickLlmProvider,
+  providerBaseUrlFor,
+  saveCustomBaseUrl,
   saveModelOverride,
   savePreferredProvider,
 } from "./llm-settings.js";
@@ -75,5 +79,28 @@ describe("llm-settings", () => {
     expect(noApiKeyForProviderMessage("anthropic")).toMatch(/ANTHROPIC_API_KEY/);
     expect(noApiKeyForProviderMessage("google")).toMatch(/GOOGLE_API_KEY/);
     expect(noApiKeyForProviderMessage("custom")).toMatch(/Ollama/);
+  });
+
+  it("returns the default custom base URL when unset or blank", () => {
+    expect(loadCustomBaseUrl()).toBe(DEFAULT_CUSTOM_BASE_URL);
+    localStorage.setItem("inscriva.llm.customBaseUrl", "  ");
+    expect(loadCustomBaseUrl()).toBe(DEFAULT_CUSTOM_BASE_URL);
+  });
+
+  it("persists a trimmed custom base URL for the custom provider", () => {
+    saveCustomBaseUrl("  http://localhost:9999/v1  ");
+    expect(loadCustomBaseUrl()).toBe("http://localhost:9999/v1");
+    expect(providerBaseUrlFor("custom")).toBe("http://localhost:9999/v1");
+    expect(providerBaseUrlFor("openai")).toBeUndefined();
+  });
+
+  it("returns null when provider storage cannot be read", () => {
+    const getItem = localStorage.getItem.bind(localStorage);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation((key) => {
+      if (key === "inscriva.llm.provider") throw new Error("storage blocked");
+      return getItem(key);
+    });
+    expect(loadPreferredProvider()).toBeNull();
+    vi.restoreAllMocks();
   });
 });

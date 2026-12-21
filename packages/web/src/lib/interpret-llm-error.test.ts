@@ -116,6 +116,14 @@ describe("interpretLlmError", () => {
     expect(tryInterpretStreamedLlmError('{"data":"ok"}')).toBeNull();
   });
 
+  it("returns null when streamed JSON does not match a known provider error", () => {
+    expect(
+      tryInterpretStreamedLlmError(
+        JSON.stringify({ error: "string errors are not interpreted" }),
+      ),
+    ).toBeNull();
+  });
+
   it("returns null for whitespace-only streamed payloads", () => {
     expect(tryInterpretStreamedLlmError("   ")).toBeNull();
   });
