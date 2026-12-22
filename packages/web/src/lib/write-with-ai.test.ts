@@ -8,6 +8,7 @@ import {
   writeWithAiExtension,
   writeWithAiField,
   type WriteWithAiGenerate,
+  type WriteWithAiGenerateContext,
 } from "./write-with-ai.js";
 
 function stateWithSelection(doc: string, from: number, to: number) {
@@ -184,6 +185,11 @@ describe("writeWithAiExtension", () => {
 
   it("replaces a selection when expanding with AI", async () => {
     const doc = "The rain stopped.";
+    let captured: WriteWithAiGenerateContext | null = null;
+    const generate: WriteWithAiGenerate = async function* (ctx) {
+      captured = ctx;
+      yield "Heavy rain fell.";
+    };
     const parent = document.createElement("div");
     const view = new EditorView({
       state: EditorState.create({
@@ -193,7 +199,7 @@ describe("writeWithAiExtension", () => {
           writeWithAiExtension(),
           configureWriteWithAi({
             enabled: true,
-            generate: generatorFrom(["Heavy rain fell."]),
+            generate,
           }),
         ],
       }),
@@ -201,8 +207,20 @@ describe("writeWithAiExtension", () => {
     });
 
     await openPromptPanel(view);
+    const expandRadio = view.scrollDOM.querySelector<HTMLInputElement>(
+      'input[name="write-with-ai-intent"][value="expand"]',
+    );
+    expect(expandRadio).not.toBeNull();
+    expandRadio!.checked = true;
+    expandRadio!.dispatchEvent(new Event("change", { bubbles: true }));
     await submitPrompt(view, "");
 
+    expect(captured).toMatchObject({
+      kind: "expand",
+      from: 0,
+      to: 8,
+      text: "The rain",
+    });
     expect(view.state.doc.toString()).toBe("Heavy rain fell. stopped.");
     expect(view.state.field(writeWithAiField)).toBeNull();
 
