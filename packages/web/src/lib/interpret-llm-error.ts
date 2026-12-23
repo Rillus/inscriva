@@ -37,12 +37,24 @@ function extractGoogleError(parsed: unknown): Record<string, unknown> | null {
   return null;
 }
 
-function extractOpenAiError(parsed: unknown): Record<string, unknown> | null {
+function extractProviderError(parsed: unknown): Record<string, unknown> | null {
+  const google = extractGoogleError(parsed);
+  if (google) return google;
   if (parsed && typeof parsed === "object" && "error" in parsed) {
     const err = (parsed as { error?: unknown }).error;
     if (err && typeof err === "object") return err as Record<string, unknown>;
   }
   return null;
+}
+
+function isGoogleProviderError(err: Record<string, unknown>): boolean {
+  if (typeof err.code === "number" || typeof err.status === "string") return true;
+  const message = pickMessage(err) ?? "";
+  return /gemini|generativelanguage\.googleapis\.com/i.test(message);
+}
+
+function isOpenAiProviderError(err: Record<string, unknown>): boolean {
+  return typeof err.type === "string" || typeof err.code === "string";
 }
 
 function parseRetrySeconds(message: string): number | undefined {
@@ -184,15 +196,16 @@ export function interpretLlmError(raw: string): InterpretedLlmError {
 
   const parsed = tryParseJson(trimmed);
   if (parsed) {
-    const google = extractGoogleError(parsed);
-    if (google) return interpretGoogleError(google, trimmed);
-
-    const openai = extractOpenAiError(parsed);
-    if (openai?.type !== undefined || openai?.code !== undefined) {
-      return interpretOpenAiError(openai, trimmed);
+    const providerErr = extractProviderError(parsed);
+    if (providerErr) {
+      if (isGoogleProviderError(providerErr)) {
+        return interpretGoogleError(providerErr, trimmed);
+      }
+      if (isOpenAiProviderError(providerErr)) {
+        return interpretOpenAiError(providerErr, trimmed);
+      }
+      return interpretAnthropicError(providerErr, trimmed);
     }
-
-    if (openai) return interpretAnthropicError(openai, trimmed);
   }
 
   if (/generativelanguage\.googleapis\.com/i.test(trimmed) || /RESOURCE_EXHAUSTED/i.test(trimmed)) {

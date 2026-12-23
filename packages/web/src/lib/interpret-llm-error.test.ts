@@ -128,7 +128,7 @@ describe("interpretLlmError", () => {
     expect(tryInterpretStreamedLlmError("   ")).toBeNull();
   });
 
-  it("maps OpenAI-style error envelopes through the Google interpreter today", () => {
+  it("explains OpenAI rate limits with retry hints", () => {
     const raw = JSON.stringify({
       error: {
         message: "Rate limit reached. Please retry in 12.5s.",
@@ -136,7 +136,43 @@ describe("interpretLlmError", () => {
       },
     });
     const err = interpretLlmError(raw);
-    expect(err.title).toBe("Google Gemini error");
-    expect(err.summary).toContain("Rate limit");
+    expect(err.title).toBe("OpenAI rate limit");
+    expect(err.summary).toContain("Too many requests");
+    expect(err.hint).toMatch(/13 seconds/);
+    expect(err.retryAfterSeconds).toBe(13);
+  });
+
+  it("explains OpenAI insufficient quota", () => {
+    const raw = JSON.stringify({
+      error: {
+        type: "insufficient_quota",
+        message: "You exceeded your current quota, please check your plan and billing details.",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI quota exceeded");
+    expect(err.hint).toMatch(/platform\.openai\.com/);
+  });
+
+  it("explains Anthropic rate limiting", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "rate limit exceeded. retry in 30s.",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Anthropic rate limit");
+    expect(err.retryAfterSeconds).toBe(30);
+  });
+
+  it("summarises other Anthropic errors", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "invalid x-api-key",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Anthropic error");
+    expect(err.summary).toBe("invalid x-api-key");
   });
 });
