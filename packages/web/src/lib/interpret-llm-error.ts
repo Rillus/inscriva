@@ -53,8 +53,38 @@ function isGoogleProviderError(err: Record<string, unknown>): boolean {
   return /gemini|generativelanguage\.googleapis\.com/i.test(message);
 }
 
+const ANTHROPIC_ERROR_TYPES = new Set([
+  "authentication_error",
+  "rate_limit_error",
+  "overloaded_error",
+  "billing_error",
+  "permission_error",
+  "not_found_error",
+]);
+
+function isAnthropicEnvelope(parsed: unknown): boolean {
+  return (
+    parsed !== null &&
+    typeof parsed === "object" &&
+    (parsed as { type?: unknown }).type === "error" &&
+    "error" in (parsed as object)
+  );
+}
+
+function isAnthropicProviderError(err: Record<string, unknown>): boolean {
+  const type = err.type;
+  return typeof type === "string" && ANTHROPIC_ERROR_TYPES.has(type);
+}
+
 function isOpenAiProviderError(err: Record<string, unknown>): boolean {
-  return typeof err.type === "string" || typeof err.code === "string";
+  if (isAnthropicProviderError(err)) return false;
+  if (typeof err.code === "string" || typeof err.param === "string") return true;
+  const type = err.type;
+  if (type === "insufficient_quota") return true;
+  if (typeof type === "string" && type.endsWith("_error") && !ANTHROPIC_ERROR_TYPES.has(type)) {
+    return true;
+  }
+  return false;
 }
 
 function parseRetrySeconds(message: string): number | undefined {
@@ -150,7 +180,13 @@ function interpretAnthropicError(
   raw: string,
 ): InterpretedLlmError {
   const message = pickMessage(err) ?? "The Anthropic API returned an error.";
-  if (/rate limit/i.test(message) || /overloaded/i.test(message)) {
+  const type = typeof err.type === "string" ? err.type : "";
+  if (
+    type === "rate_limit_error" ||
+    type === "overloaded_error" ||
+    /rate limit/i.test(message) ||
+    /overloaded/i.test(message)
+  ) {
     return {
       title: "Anthropic rate limit",
       summary: "Claude is temporarily throttling requests.",
@@ -200,6 +236,9 @@ export function interpretLlmError(raw: string): InterpretedLlmError {
     if (providerErr) {
       if (isGoogleProviderError(providerErr)) {
         return interpretGoogleError(providerErr, trimmed);
+      }
+      if (isAnthropicProviderError(providerErr) || isAnthropicEnvelope(parsed)) {
+        return interpretAnthropicError(providerErr, trimmed);
       }
       if (isOpenAiProviderError(providerErr)) {
         return interpretOpenAiError(providerErr, trimmed);

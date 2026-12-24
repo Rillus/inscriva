@@ -175,4 +175,43 @@ describe("interpretLlmError", () => {
     expect(err.title).toBe("Anthropic error");
     expect(err.summary).toBe("invalid x-api-key");
   });
+
+  function anthropicEnvelope(errorType: string, message: string, requestId = "req_test") {
+    return JSON.stringify({
+      type: "error",
+      error: { type: errorType, message },
+      request_id: requestId,
+    });
+  }
+
+  it("classifies live Anthropic authentication_error envelopes", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("authentication_error", "invalid x-api-key"),
+    );
+    expect(err.title).toBe("Anthropic error");
+    expect(err.summary).toBe("invalid x-api-key");
+  });
+
+  it("classifies Anthropic rate_limit_error by error.type without message keywords", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("rate_limit_error", "Too many requests."),
+    );
+    expect(err.title).toBe("Anthropic rate limit");
+    expect(err.summary).toContain("throttling");
+  });
+
+  it("classifies Anthropic overloaded_error as rate limiting", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("overloaded_error", "Service is busy."),
+    );
+    expect(err.title).toBe("Anthropic rate limit");
+  });
+
+  it("does not misclassify Anthropic envelopes as OpenAI", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("permission_error", "Your API key does not have access."),
+    );
+    expect(err.title).not.toMatch(/OpenAI/);
+    expect(err.title).toBe("Anthropic error");
+  });
 });
