@@ -37,12 +37,54 @@ function extractGoogleError(parsed: unknown): Record<string, unknown> | null {
   return null;
 }
 
-function extractOpenAiError(parsed: unknown): Record<string, unknown> | null {
+function extractProviderError(parsed: unknown): Record<string, unknown> | null {
+  const google = extractGoogleError(parsed);
+  if (google) return google;
   if (parsed && typeof parsed === "object" && "error" in parsed) {
     const err = (parsed as { error?: unknown }).error;
     if (err && typeof err === "object") return err as Record<string, unknown>;
   }
   return null;
+}
+
+function isGoogleProviderError(err: Record<string, unknown>): boolean {
+  if (typeof err.code === "number" || typeof err.status === "string") return true;
+  const message = pickMessage(err) ?? "";
+  return /gemini|generativelanguage\.googleapis\.com/i.test(message);
+}
+
+const ANTHROPIC_ERROR_TYPES = new Set([
+  "authentication_error",
+  "rate_limit_error",
+  "overloaded_error",
+  "billing_error",
+  "permission_error",
+  "not_found_error",
+]);
+
+function isAnthropicEnvelope(parsed: unknown): boolean {
+  return (
+    parsed !== null &&
+    typeof parsed === "object" &&
+    (parsed as { type?: unknown }).type === "error" &&
+    "error" in (parsed as object)
+  );
+}
+
+function isAnthropicProviderError(err: Record<string, unknown>): boolean {
+  const type = err.type;
+  return typeof type === "string" && ANTHROPIC_ERROR_TYPES.has(type);
+}
+
+/** OpenAI error bodies include `code` / `param` (often null) alongside types that overlap Anthropic. */
+function isOpenAiProviderError(err: Record<string, unknown>): boolean {
+  if ("code" in err || "param" in err) return true;
+  const type = err.type;
+  if (type === "insufficient_quota") return true;
+  if (typeof type === "string" && type.endsWith("_error") && !ANTHROPIC_ERROR_TYPES.has(type)) {
+    return true;
+  }
+  return false;
 }
 
 function parseRetrySeconds(message: string): number | undefined {
@@ -113,7 +155,12 @@ function interpretOpenAiError(
     };
   }
 
-  if (/rate limit/i.test(message) || code === "rate_limit_exceeded") {
+  if (
+    /rate limit/i.test(message) ||
+    code === "rate_limit_exceeded" ||
+    code === "slow_down" ||
+    type === "rate_limit_error"
+  ) {
     const retryAfterSeconds = parseRetrySeconds(message);
     return {
       title: "OpenAI rate limit",
@@ -138,7 +185,13 @@ function interpretAnthropicError(
   raw: string,
 ): InterpretedLlmError {
   const message = pickMessage(err) ?? "The Anthropic API returned an error.";
-  if (/rate limit/i.test(message) || /overloaded/i.test(message)) {
+  const type = typeof err.type === "string" ? err.type : "";
+  if (
+    type === "rate_limit_error" ||
+    type === "overloaded_error" ||
+    /rate limit/i.test(message) ||
+    /overloaded/i.test(message)
+  ) {
     return {
       title: "Anthropic rate limit",
       summary: "Claude is temporarily throttling requests.",
@@ -184,15 +237,22 @@ export function interpretLlmError(raw: string): InterpretedLlmError {
 
   const parsed = tryParseJson(trimmed);
   if (parsed) {
-    const google = extractGoogleError(parsed);
-    if (google) return interpretGoogleError(google, trimmed);
-
-    const openai = extractOpenAiError(parsed);
-    if (openai?.type !== undefined || openai?.code !== undefined) {
-      return interpretOpenAiError(openai, trimmed);
+    const providerErr = extractProviderError(parsed);
+    if (providerErr) {
+      if (isGoogleProviderError(providerErr)) {
+        return interpretGoogleError(providerErr, trimmed);
+      }
+      if (isAnthropicEnvelope(parsed)) {
+        return interpretAnthropicError(providerErr, trimmed);
+      }
+      if (isOpenAiProviderError(providerErr)) {
+        return interpretOpenAiError(providerErr, trimmed);
+      }
+      if (isAnthropicProviderError(providerErr)) {
+        return interpretAnthropicError(providerErr, trimmed);
+      }
+      return interpretAnthropicError(providerErr, trimmed);
     }
-
-    if (openai) return interpretAnthropicError(openai, trimmed);
   }
 
   if (/generativelanguage\.googleapis\.com/i.test(trimmed) || /RESOURCE_EXHAUSTED/i.test(trimmed)) {

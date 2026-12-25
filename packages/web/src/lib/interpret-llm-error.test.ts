@@ -128,7 +128,7 @@ describe("interpretLlmError", () => {
     expect(tryInterpretStreamedLlmError("   ")).toBeNull();
   });
 
-  it("maps OpenAI-style error envelopes through the Google interpreter today", () => {
+  it("explains OpenAI rate limits with retry hints", () => {
     const raw = JSON.stringify({
       error: {
         message: "Rate limit reached. Please retry in 12.5s.",
@@ -136,7 +136,122 @@ describe("interpretLlmError", () => {
       },
     });
     const err = interpretLlmError(raw);
-    expect(err.title).toBe("Google Gemini error");
-    expect(err.summary).toContain("Rate limit");
+    expect(err.title).toBe("OpenAI rate limit");
+    expect(err.summary).toContain("Too many requests");
+    expect(err.hint).toMatch(/13 seconds/);
+    expect(err.retryAfterSeconds).toBe(13);
+  });
+
+  it("explains OpenAI insufficient quota", () => {
+    const raw = JSON.stringify({
+      error: {
+        type: "insufficient_quota",
+        message: "You exceeded your current quota, please check your plan and billing details.",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI quota exceeded");
+    expect(err.hint).toMatch(/platform\.openai\.com/);
+  });
+
+  it("explains Anthropic rate limiting", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "rate limit exceeded. retry in 30s.",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Anthropic rate limit");
+    expect(err.retryAfterSeconds).toBe(30);
+  });
+
+  it("summarises other Anthropic errors", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "invalid x-api-key",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("Anthropic error");
+    expect(err.summary).toBe("invalid x-api-key");
+  });
+
+  function anthropicEnvelope(errorType: string, message: string, requestId = "req_test") {
+    return JSON.stringify({
+      type: "error",
+      error: { type: errorType, message },
+      request_id: requestId,
+    });
+  }
+
+  it("classifies live Anthropic authentication_error envelopes", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("authentication_error", "invalid x-api-key"),
+    );
+    expect(err.title).toBe("Anthropic error");
+    expect(err.summary).toBe("invalid x-api-key");
+  });
+
+  it("classifies Anthropic rate_limit_error by error.type without message keywords", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("rate_limit_error", "Too many requests."),
+    );
+    expect(err.title).toBe("Anthropic rate limit");
+    expect(err.summary).toContain("throttling");
+  });
+
+  it("classifies Anthropic overloaded_error as rate limiting", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("overloaded_error", "Service is busy."),
+    );
+    expect(err.title).toBe("Anthropic rate limit");
+  });
+
+  it("does not misclassify Anthropic envelopes as OpenAI", () => {
+    const err = interpretLlmError(
+      anthropicEnvelope("permission_error", "Your API key does not have access."),
+    );
+    expect(err.title).not.toMatch(/OpenAI/);
+    expect(err.title).toBe("Anthropic error");
+  });
+
+  it("classifies live OpenAI authentication_error bodies as OpenAI", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Incorrect API key provided.",
+        type: "authentication_error",
+        param: null,
+        code: "invalid_api_key",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI error");
+    expect(err.summary).toBe("Incorrect API key provided.");
+  });
+
+  it("classifies live OpenAI rate_limit_error with rate_limit_exceeded as OpenAI rate limit", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Rate limit reached for requests",
+        type: "rate_limit_error",
+        param: null,
+        code: "rate_limit_exceeded",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI rate limit");
+  });
+
+  it("classifies live OpenAI rate_limit_error with slow_down as OpenAI rate limit", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Slow down",
+        type: "rate_limit_error",
+        param: null,
+        code: "slow_down",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI rate limit");
   });
 });
