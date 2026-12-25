@@ -76,9 +76,9 @@ function isAnthropicProviderError(err: Record<string, unknown>): boolean {
   return typeof type === "string" && ANTHROPIC_ERROR_TYPES.has(type);
 }
 
+/** OpenAI error bodies include `code` / `param` (often null) alongside types that overlap Anthropic. */
 function isOpenAiProviderError(err: Record<string, unknown>): boolean {
-  if (isAnthropicProviderError(err)) return false;
-  if (typeof err.code === "string" || typeof err.param === "string") return true;
+  if ("code" in err || "param" in err) return true;
   const type = err.type;
   if (type === "insufficient_quota") return true;
   if (typeof type === "string" && type.endsWith("_error") && !ANTHROPIC_ERROR_TYPES.has(type)) {
@@ -155,7 +155,12 @@ function interpretOpenAiError(
     };
   }
 
-  if (/rate limit/i.test(message) || code === "rate_limit_exceeded") {
+  if (
+    /rate limit/i.test(message) ||
+    code === "rate_limit_exceeded" ||
+    code === "slow_down" ||
+    type === "rate_limit_error"
+  ) {
     const retryAfterSeconds = parseRetrySeconds(message);
     return {
       title: "OpenAI rate limit",
@@ -237,11 +242,14 @@ export function interpretLlmError(raw: string): InterpretedLlmError {
       if (isGoogleProviderError(providerErr)) {
         return interpretGoogleError(providerErr, trimmed);
       }
-      if (isAnthropicProviderError(providerErr) || isAnthropicEnvelope(parsed)) {
+      if (isAnthropicEnvelope(parsed)) {
         return interpretAnthropicError(providerErr, trimmed);
       }
       if (isOpenAiProviderError(providerErr)) {
         return interpretOpenAiError(providerErr, trimmed);
+      }
+      if (isAnthropicProviderError(providerErr)) {
+        return interpretAnthropicError(providerErr, trimmed);
       }
       return interpretAnthropicError(providerErr, trimmed);
     }

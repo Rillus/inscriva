@@ -214,4 +214,44 @@ describe("interpretLlmError", () => {
     expect(err.title).not.toMatch(/OpenAI/);
     expect(err.title).toBe("Anthropic error");
   });
+
+  it("classifies live OpenAI authentication_error bodies as OpenAI", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Incorrect API key provided.",
+        type: "authentication_error",
+        param: null,
+        code: "invalid_api_key",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI error");
+    expect(err.summary).toBe("Incorrect API key provided.");
+  });
+
+  it("classifies live OpenAI rate_limit_error with rate_limit_exceeded as OpenAI rate limit", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Rate limit reached for requests",
+        type: "rate_limit_error",
+        param: null,
+        code: "rate_limit_exceeded",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI rate limit");
+  });
+
+  it("classifies live OpenAI rate_limit_error with slow_down as OpenAI rate limit", () => {
+    const raw = JSON.stringify({
+      error: {
+        message: "Slow down",
+        type: "rate_limit_error",
+        param: null,
+        code: "slow_down",
+      },
+    });
+    const err = interpretLlmError(raw);
+    expect(err.title).toBe("OpenAI rate limit");
+  });
 });
