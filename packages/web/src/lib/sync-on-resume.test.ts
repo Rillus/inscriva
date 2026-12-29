@@ -82,4 +82,28 @@ describe("bindSyncOnResume", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     unbind();
   });
+
+  it("skips a second sync while the cooldown has not elapsed", () => {
+    let visibility: DocumentVisibilityState = "hidden";
+    let clock = 0;
+    const handler = vi.fn();
+    const unbind = bindSyncOnResume(handler, {
+      getVisibility: () => visibility,
+      now: () => clock,
+      cooldownMs: 30_000,
+    });
+
+    visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    clock = 5_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    clock = 35_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(handler).toHaveBeenCalledTimes(2);
+    unbind();
+  });
 });

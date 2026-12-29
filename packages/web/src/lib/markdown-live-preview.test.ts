@@ -7,6 +7,7 @@ import {
   buildLivePreviewDecorations,
   cursorTouchesRange,
   isMarkdownPreviewReady,
+  rangeOverlaps,
   refreshMarkdownPreview,
 } from "./markdown-live-preview.js";
 import { delimitedMarkRanges, syntaxNodeAtSpan } from "./markdown-syntax.js";
@@ -38,6 +39,16 @@ function hiddenCount(state: EditorState): number {
   return count;
 }
 
+describe("rangeOverlaps", () => {
+  it("is true when ranges partially overlap", () => {
+    expect(rangeOverlaps(0, 5, 3, 8)).toBe(true);
+  });
+
+  it("is false when ranges only touch at an endpoint", () => {
+    expect(rangeOverlaps(0, 5, 5, 10)).toBe(false);
+  });
+});
+
 describe("cursorTouchesRange", () => {
   it("returns true when the cursor is inside the range", () => {
     expect(
@@ -49,6 +60,18 @@ describe("cursorTouchesRange", () => {
     expect(
       cursorTouchesRange([{ from: 20, to: 20 }], { from: 0, to: 10 }),
     ).toBe(false);
+  });
+
+  it("returns true when any selection range overlaps the span", () => {
+    expect(
+      cursorTouchesRange(
+        [
+          { from: 0, to: 0 },
+          { from: 12, to: 15 },
+        ],
+        { from: 10, to: 20 },
+      ),
+    ).toBe(true);
   });
 });
 
@@ -134,6 +157,37 @@ describe("buildLivePreviewDecorations", () => {
     expect(hiddenCount(state)).toBeGreaterThan(0);
   });
 
+  it("hides link and image markup when the cursor is outside", () => {
+    const doc = "[text](https://x.test) and ![alt](pic.png)";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    let linkStyle = false;
+    let imageStyle = false;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class === "cm-md-link") linkStyle = true;
+      if (deco.spec.class === "cm-md-image-alt") imageStyle = true;
+    });
+    expect(linkStyle).toBe(true);
+    expect(imageStyle).toBe(true);
+    expect(hiddenCount(state)).toBeGreaterThan(0);
+  });
+
+  it("shows raw link syntax while the cursor is inside the link", () => {
+    const doc = "[inside](https://x.test)";
+    const state = gfmState(doc, EditorSelection.cursor(3));
+    expect(hiddenCount(state)).toBe(0);
+  });
+
+  it("hides inline code backticks when inactive", () => {
+    const doc = "run `npm test` now";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    let inlineCode = false;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class === "cm-md-inline-code") inlineCode = true;
+    });
+    expect(inlineCode).toBe(true);
+    expect(hiddenCount(state)).toBeGreaterThan(0);
+  });
+
   it("refreshMarkdownPreview rebuilds live-preview decorations", async () => {
     const doc = "Hello **world**";
     const state = gfmState(doc, EditorSelection.cursor(doc.length));
@@ -145,6 +199,37 @@ describe("buildLivePreviewDecorations", () => {
     });
 
     refreshMarkdownPreview(view, { fullDocument: true });
+    await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(hiddenCount(view.state)).toBeGreaterThan(0);
+    view.destroy();
+  });
+
+  it("does not throw when refreshing a destroyed editor view", async () => {
+    const state = gfmState("**x**", EditorSelection.cursor(0));
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state,
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+    view.destroy();
+    expect(() => refreshMarkdownPreview(view, { fullDocument: true })).not.toThrow();
+    await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+
+  it("refreshes using viewport parse when fullDocument is omitted", async () => {
+    const doc = `Intro\n\n${"**bold** paragraph.\n\n".repeat(400)}`;
+    const state = gfmState(doc, EditorSelection.cursor(0));
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state,
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+
+    refreshMarkdownPreview(view);
     await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     expect(hiddenCount(view.state)).toBeGreaterThan(0);
