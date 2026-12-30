@@ -355,6 +355,41 @@ describe("buildLivePreviewDecorations", () => {
     });
     expect(tableCell).toBe(false);
   });
+
+  it("returns no decorations when the document is not parsed yet", () => {
+    const state = EditorState.create({
+      doc: "unparsed line",
+      selection: EditorSelection.cursor(0),
+    });
+    expect(buildLivePreviewDecorations(state).size).toBe(0);
+  });
+
+  it("hides subscript and superscript markers when inactive", () => {
+    const doc = "~sub~ and ^sup^";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    const classes = new Set<string>();
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class) classes.add(deco.spec.class);
+    });
+    expect(classes.has("cm-md-sub")).toBe(true);
+    expect(classes.has("cm-md-sup")).toBe(true);
+    expect(hiddenCount(state)).toBeGreaterThan(0);
+  });
+
+  it("exposes list bullet widget DOM for inactive list items", () => {
+    const doc = "- item";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    let widget: { eq: (o: unknown) => boolean; toDOM: () => HTMLElement; ignoreEvent: () => boolean } | undefined;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      widget = deco.spec.widget as typeof widget;
+    });
+    expect(widget).toBeDefined();
+    const dom = widget!.toDOM();
+    expect(dom.className).toBe("cm-md-list-bullet");
+    expect(dom.textContent).toBe("•");
+    expect(widget!.eq(widget)).toBe(true);
+    expect(widget!.ignoreEvent()).toBe(true);
+  });
 });
 
 describe("markdownLivePreview plugin", () => {
@@ -394,4 +429,16 @@ describe("markdownLivePreview plugin", () => {
     expect(hiddenCount(view.state)).toBeGreaterThan(0);
     view.destroy();
   });
+
+  it("skips refresh work when the view is destroyed before the microtask runs", async () => {
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state: gfmState("**bold**", EditorSelection.cursor(0)),
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+    view.destroy();
+    await expect(flushLivePreviewUpdates()).resolves.toBeUndefined();
+  });
+
 });
