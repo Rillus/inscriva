@@ -106,4 +106,18 @@ describe("bindSyncOnResume", () => {
     expect(handler).toHaveBeenCalledTimes(2);
     unbind();
   });
+
+  it("returns a no-op unbinder when document is unavailable", () => {
+    const documentRef = globalThis.document;
+    // @ts-expect-error simulate non-browser binding
+    delete globalThis.document;
+
+    const handler = vi.fn();
+    const unbind = bindSyncOnResume(handler);
+    expect(unbind).toBeTypeOf("function");
+    unbind();
+
+    globalThis.document = documentRef;
+    expect(handler).not.toHaveBeenCalled();
+  });
 });

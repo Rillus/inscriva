@@ -11,6 +11,12 @@ import {
   refreshMarkdownPreview,
 } from "./markdown-live-preview.js";
 import { delimitedMarkRanges, syntaxNodeAtSpan } from "./markdown-syntax.js";
+import { tableVisualModeFacet } from "./markdown-table-visual.js";
+
+async function flushLivePreviewUpdates(): Promise<void> {
+  await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
 
 function gfmState(
   doc: string,
@@ -199,8 +205,7 @@ describe("buildLivePreviewDecorations", () => {
     });
 
     refreshMarkdownPreview(view, { fullDocument: true });
-    await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await flushLivePreviewUpdates();
     expect(hiddenCount(view.state)).toBeGreaterThan(0);
     view.destroy();
   });
@@ -215,8 +220,7 @@ describe("buildLivePreviewDecorations", () => {
     });
     view.destroy();
     expect(() => refreshMarkdownPreview(view, { fullDocument: true })).not.toThrow();
-    await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await flushLivePreviewUpdates();
   });
 
   it("refreshes using viewport parse when fullDocument is omitted", async () => {
@@ -230,8 +234,7 @@ describe("buildLivePreviewDecorations", () => {
     });
 
     refreshMarkdownPreview(view);
-    await new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await flushLivePreviewUpdates();
     expect(hiddenCount(view.state)).toBeGreaterThan(0);
     view.destroy();
   });
@@ -313,4 +316,82 @@ describe("buildLivePreviewDecorations", () => {
     expect(hidesHrMarkup).toBe(false);
   });
 
+  it("decorates setext headings and hides underline marks when inactive", () => {
+    const doc = "Title\n=====\n\nSubtitle\n-----";
+    const state = gfmState(doc, EditorSelection.cursor(0));
+    const classes = new Set<string>();
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class) classes.add(deco.spec.class);
+    });
+    expect(classes.has("cm-md-h1")).toBe(true);
+    expect(classes.has("cm-md-h2")).toBe(true);
+    expect(hiddenCount(state)).toBeGreaterThan(0);
+  });
+
+  it("uses ordered-list labels for numeric list marks", () => {
+    const doc = "1. first\n2) second";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    const labels: string[] = [];
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      const widget = deco.spec.widget as { label?: string } | undefined;
+      if (widget?.label) labels.push(widget.label);
+    });
+    expect(labels).toEqual(expect.arrayContaining(["1.", "2)"]));
+  });
+
+  it("skips table live-preview decorations when table visual mode is on", () => {
+    const doc = "| a | b |\n|---|---|\n| 1 | 2 |";
+    const state = EditorState.create({
+      doc,
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        tableVisualModeFacet.of(true),
+      ],
+      selection: EditorSelection.cursor(doc.length),
+    });
+    let tableCell = false;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class === "cm-md-table-cell") tableCell = true;
+    });
+    expect(tableCell).toBe(false);
+  });
+});
+
+describe("markdownLivePreview plugin", () => {
+  it("rebuilds decorations when the selection enters formatted text", async () => {
+    const doc = "**bold** word";
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state: gfmState(doc, EditorSelection.cursor(doc.length)),
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+
+    await flushLivePreviewUpdates();
+    expect(hiddenCount(view.state)).toBeGreaterThan(0);
+
+    view.dispatch({ selection: { anchor: 3, head: 3 } });
+    await flushLivePreviewUpdates();
+    expect(hiddenCount(view.state)).toBe(0);
+    view.destroy();
+  });
+
+  it("rebuilds decorations after the document changes", async () => {
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state: gfmState("plain", EditorSelection.cursor(0)),
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+    await flushLivePreviewUpdates();
+    expect(hiddenCount(view.state)).toBe(0);
+
+    view.dispatch({
+      changes: { from: 0, to: 5, insert: "**bold**" },
+      selection: { anchor: 8, head: 8 },
+    });
+    await flushLivePreviewUpdates();
+    expect(hiddenCount(view.state)).toBeGreaterThan(0);
+    view.destroy();
+  });
 });
