@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, EditorSelection } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { markdownLivePreview } from "./markdown-live-preview.js";
 import { EditorView } from "@codemirror/view";
 import {
   buildLivePreviewDecorations,
   cursorTouchesRange,
   isMarkdownPreviewReady,
+  markdownLivePreview,
   rangeOverlaps,
   refreshMarkdownPreview,
+  refreshMarkdownPreviewEffect,
 } from "./markdown-live-preview.js";
 import { delimitedMarkRanges, syntaxNodeAtSpan } from "./markdown-syntax.js";
 import { tableVisualModeFacet } from "./markdown-table-visual.js";
@@ -376,6 +377,36 @@ describe("buildLivePreviewDecorations", () => {
     expect(hiddenCount(state)).toBeGreaterThan(0);
   });
 
+  it("marks table header cells separately from body cells", () => {
+    const doc = "| Name | Qty |\n|------|-----|\n| Tea | 2 |";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    const classes = new Set<string>();
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class) classes.add(deco.spec.class);
+    });
+    expect(classes.has("cm-md-table-header")).toBe(true);
+  });
+
+  it("does not style emphasis inside inline code as bold", () => {
+    const doc = "Use `**not bold**` here";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    let strongStyle = false;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class === "cm-md-strong") strongStyle = true;
+    });
+    expect(strongStyle).toBe(false);
+  });
+
+  it("does not decorate links that appear inside inline code", () => {
+    const doc = "Save `[label](https://x.test)` verbatim";
+    const state = gfmState(doc, EditorSelection.cursor(doc.length));
+    let linkStyle = false;
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
+      if (deco.spec.class === "cm-md-link") linkStyle = true;
+    });
+    expect(linkStyle).toBe(false);
+  });
+
   it("exposes list bullet widget DOM for inactive list items", () => {
     const doc = "- item";
     const state = gfmState(doc, EditorSelection.cursor(doc.length));
@@ -424,6 +455,23 @@ describe("markdownLivePreview plugin", () => {
     view.dispatch({
       changes: { from: 0, to: 5, insert: "**bold**" },
       selection: { anchor: 8, head: 8 },
+    });
+    await flushLivePreviewUpdates();
+    expect(hiddenCount(view.state)).toBeGreaterThan(0);
+    view.destroy();
+  });
+
+  it("parses the full document when a refresh effect requests it", async () => {
+    const doc = `Intro\n\n${"**bold** line.\n\n".repeat(80)}`;
+    const parent = document.createElement("div");
+    const view = new EditorView({
+      state: gfmState(doc, EditorSelection.cursor(0)),
+      parent,
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
+    });
+
+    view.dispatch({
+      effects: refreshMarkdownPreviewEffect.of({ fullDocument: true }),
     });
     await flushLivePreviewUpdates();
     expect(hiddenCount(view.state)).toBeGreaterThan(0);
