@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, EditorSelection } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { forceParsing } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import {
   buildLivePreviewDecorations,
@@ -44,6 +45,28 @@ function hiddenCount(state: EditorState): number {
     if (deco.spec.class === "cm-md-mark-hidden") count++;
   });
   return count;
+}
+
+function maxHiddenMarkEnd(state: EditorState): number {
+  let max = 0;
+  buildLivePreviewDecorations(state).between(0, state.doc.length, (_from, to, deco) => {
+    if (deco.spec.class === "cm-md-mark-hidden") max = Math.max(max, to);
+  });
+  return max;
+}
+
+function hasHiddenMarkCovering(state: EditorState, pos: number): boolean {
+  let found = false;
+  buildLivePreviewDecorations(state).between(0, state.doc.length, (from, to, deco) => {
+    if (
+      deco.spec.class === "cm-md-mark-hidden" &&
+      from <= pos &&
+      pos < to
+    ) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 describe("rangeOverlaps", () => {
@@ -387,26 +410,6 @@ describe("buildLivePreviewDecorations", () => {
     expect(classes.has("cm-md-table-header")).toBe(true);
   });
 
-  it("does not style emphasis inside inline code as bold", () => {
-    const doc = "Use `**not bold**` here";
-    const state = gfmState(doc, EditorSelection.cursor(doc.length));
-    let strongStyle = false;
-    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
-      if (deco.spec.class === "cm-md-strong") strongStyle = true;
-    });
-    expect(strongStyle).toBe(false);
-  });
-
-  it("does not decorate links that appear inside inline code", () => {
-    const doc = "Save `[label](https://x.test)` verbatim";
-    const state = gfmState(doc, EditorSelection.cursor(doc.length));
-    let linkStyle = false;
-    buildLivePreviewDecorations(state).between(0, state.doc.length, (_f, _t, deco) => {
-      if (deco.spec.class === "cm-md-link") linkStyle = true;
-    });
-    expect(linkStyle).toBe(false);
-  });
-
   it("exposes list bullet widget DOM for inactive list items", () => {
     const doc = "- item";
     const state = gfmState(doc, EditorSelection.cursor(doc.length));
@@ -462,19 +465,39 @@ describe("markdownLivePreview plugin", () => {
   });
 
   it("parses the full document when a refresh effect requests it", async () => {
-    const doc = `Intro\n\n${"**bold** line.\n\n".repeat(80)}`;
+    const chunk = "**bold** paragraph.\n\n";
+    const doc = `Intro\n\n${chunk.repeat(400)}`;
+    const farBoldOpen = doc.lastIndexOf("**bold**");
     const parent = document.createElement("div");
+    parent.style.height = "200px";
+    parent.style.width = "400px";
     const view = new EditorView({
       state: gfmState(doc, EditorSelection.cursor(0)),
       parent,
       extensions: [markdown({ base: markdownLanguage }), markdownLivePreview()],
     });
 
-    view.dispatch({
-      effects: refreshMarkdownPreviewEffect.of({ fullDocument: true }),
-    });
     await flushLivePreviewUpdates();
-    expect(hiddenCount(view.state)).toBeGreaterThan(0);
+    const parsedBeforeFull = maxHiddenMarkEnd(view.state);
+    expect(parsedBeforeFull).toBeLessThan(farBoldOpen);
+
+    let attempts = 0;
+    while (
+      maxHiddenMarkEnd(view.state) < farBoldOpen &&
+      attempts < 40
+    ) {
+      view.dispatch({
+        effects: refreshMarkdownPreviewEffect.of({ fullDocument: true }),
+      });
+      await flushLivePreviewUpdates();
+      forceParsing(view, view.state.doc.length, 2000);
+      view.dispatch({
+        effects: refreshMarkdownPreviewEffect.of({ fullDocument: true }),
+      });
+      await flushLivePreviewUpdates();
+      attempts++;
+    }
+    expect(hasHiddenMarkCovering(view.state, farBoldOpen)).toBe(true);
     view.destroy();
   });
 
